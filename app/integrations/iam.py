@@ -1,7 +1,16 @@
-"""S2-IAM adapter (stub).
+"""S2-IAM adapter (fail closed by default).
 
-S2-IAM owns identities, roles and data scopes. Until that service exists this
-module trusts four request headers, which keeps the approval flow testable:
+S2-IAM owns identities, roles and data scopes. It is not part of this
+repository, so the module has two modes selected by the read-only environment
+variable ``IAM_MODE``:
+
+  IAM_MODE=real  (default)  no identity provider is configured yet, so every
+                            authenticated request is rejected with 503
+                            iam_not_configured and a single WARN log line.
+  IAM_MODE=stub             the request headers below are trusted; only for
+                            local development and the test suite.
+
+The stub headers are:
 
   X-Actor-Id      UUID of the acting user
   X-Org-Id        UUID of the organisation scope
@@ -15,17 +24,32 @@ service only depends on ``Actor`` and ``has_permission``.
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from dataclasses import dataclass
 
 from fastapi import Header
 
-from app.errors import Forbidden, Unauthorized
+from app.errors import Forbidden, ServiceUnavailable, Unauthorized
+
+logger = logging.getLogger(__name__)
 
 APPROVE_PERMISSION = "commission.rule.approve"
 
+MODE_ENV = "IAM_MODE"
+MODE_REAL = "real"
+MODE_STUB = "stub"
+
 SCOPE_MEMBERS_ENV = "IAM_STUB_SCOPE_MEMBERS"
+
+_stub_notice_emitted = False
+
+
+def iam_mode() -> str:
+    """Return the configured mode; anything other than stub counts as real."""
+    mode = os.environ.get(MODE_ENV, MODE_REAL).strip().lower()
+    return MODE_STUB if mode == MODE_STUB else MODE_REAL
 
 
 @dataclass(frozen=True)
@@ -54,6 +78,19 @@ def current_actor(
     x_site_id: str | None = Header(default=None, alias="X-Site-Id"),
     x_permissions: str | None = Header(default=None, alias="X-Permissions"),
 ) -> Actor:
+    global _stub_notice_emitted
+    if iam_mode() != MODE_STUB:
+        if not _stub_notice_emitted:
+            logger.warning(
+                "%s is not 'stub' and no identity provider is configured: "
+                "rejecting authenticated requests with 503 iam_not_configured",
+                MODE_ENV,
+            )
+            _stub_notice_emitted = True
+        raise ServiceUnavailable(
+            "identity provider is not configured; set IAM_MODE=stub only for local development"
+        )
+
     permissions = frozenset(
         item.strip() for item in (x_permissions or "").split(",") if item.strip()
     )

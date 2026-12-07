@@ -95,10 +95,10 @@ def test_ac3_activation_is_atomic(client, clock, session_factory, monkeypatch):
             raise RuntimeError("simulated failure after the supersede write")
         return original_record(*args, **kwargs)
 
-    monkeypatch.setattr(activation.audit, "record", failing_record)
-    with pytest.raises(RuntimeError):
-        _run_job(session_factory, datetime(2026, 12, 15, 0, 5, tzinfo=timezone.utc))
-    monkeypatch.undo()
+    with monkeypatch.context() as scoped:
+        scoped.setattr(activation.audit, "record", failing_record)
+        with pytest.raises(RuntimeError):
+            _run_job(session_factory, datetime(2026, 12, 15, 0, 5, tzinfo=timezone.utc))
 
     old = client.get(f"{VERSIONS_URL}/{first_id}", headers=AUTHOR).json()
     new = client.get(f"{VERSIONS_URL}/{second_id}", headers=AUTHOR).json()

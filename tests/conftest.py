@@ -106,7 +106,9 @@ def client(app_client, clock):
 
 
 @pytest.fixture(autouse=True)
-def _reset_scope_registry():
+def _stub_iam(monkeypatch):
+    """Every API test runs against the header stub, never the fail-closed mode."""
+    monkeypatch.setenv("IAM_MODE", "stub")
     from app.integrations import iam
 
     iam.reset_scope_members()

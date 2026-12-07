@@ -51,6 +51,10 @@ createdb commission_rules
 export DATABASE_URL="postgresql+psycopg://<your-account>@db.internal.example:5432/commission_rules"
 
 python -m alembic upgrade head
+
+# local development only: use the header identity stub.
+# Without it (or with IAM_MODE=real) the API is fail-closed and answers 503.
+export IAM_MODE=stub
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
@@ -60,6 +64,7 @@ Configuration is read-only environment variables (`app/config.py`):
 | --- | --- |
 | `DATABASE_URL` | SQLAlchemy URL of the application database |
 | `TEST_DATABASE_URL` | disposable database used by pytest; the suite refuses to run without it |
+| `IAM_MODE` | `real` (default) or `stub`; only `stub` enables the request-header identity stub. Any other value is treated as `real` |
 | `TRK_NOW` | optional fixed ISO-8601 instant, for demos and manual replay of the scheduler |
 | `SQL_ECHO` | `true` to log SQL |
 
@@ -82,8 +87,17 @@ transition, `422` for rule-data validation.
 | `POST /{id}/withdraw` | pending_approval -> withdrawn | submitter only |
 | `POST /{id}/copy-as-draft` | rejected -> new draft (201) | copies lines, increments `version_no` |
 
-`X-Actor-Id`, `X-Org-Id`, `X-Site-Id` and `X-Permissions` request headers stand in
-for the IAM service (see *Integration points*). A missing identity is `401`.
+With `IAM_MODE=stub` the `X-Actor-Id`, `X-Org-Id`, `X-Site-Id` and
+`X-Permissions` request headers stand in for the IAM service (see *Integration
+points*); a missing identity is then `401`. In the default `IAM_MODE=real` no
+identity provider is wired, so every authenticated endpoint is fail-closed:
+
+```json
+{"error": {"code": "iam_not_configured",
+           "message": "identity provider is not configured; set IAM_MODE=stub only for local development"}}
+```
+
+`/healthz` stays available in both modes.
 
 Example:
 
@@ -140,11 +154,29 @@ python -m alembic upgrade head        # optional, the fixtures do it too
 python -m pytest -q
 ```
 
+The database tests run with the header stub (the fixture sets `IAM_MODE=stub`).
 Observed on PostgreSQL 16.16:
 
 ```
-.......................                                                  [100%]
-23 passed in 117.34s (0:01:57)
+.................................................                        [100%]
+49 passed in 78.07s (0:01:18)
+```
+
+### Offline self-check (no database, no network)
+
+`tests/test_offline_units.py` imports only pure modules: the content hash
+(`app/hash.py`), the version diff (`app/diff.py`), JSON-Schema validation
+(`app/rule_schema.py`) and the workflow transition table
+(`app/services/versions.py`). It needs neither `DATABASE_URL` nor
+`TEST_DATABASE_URL`, and importing it opens no connection:
+
+```bash
+python -m pytest -q tests/test_offline_units.py
+```
+
+```
+......................                                                   [100%]
+22 passed in 0.29s
 ```
 
 Acceptance coverage:
@@ -164,6 +196,7 @@ identity headers.
 
 ```bash
 export DATABASE_URL="postgresql+psycopg://<your-account>@db.internal.example:5432/commission_rules"
+export IAM_MODE=stub          # the demo uses the header identity stub
 python -m scripts.demo
 ```
 
@@ -195,7 +228,7 @@ repository. Both are isolated behind a small module so the swap is local:
 
 | Stub | File | Replace with |
 | --- | --- | --- |
-| Identity & permissions | `app/integrations/iam.py` | S2-IAM: validate the bearer token, derive `actor_id` / `org_id` / `site_id` / permission set. The permission checked here is `commission.rule.approve`. |
+| Identity & permissions | `app/integrations/iam.py` | S2-IAM: validate the bearer token, derive `actor_id` / `org_id` / `site_id` / permission set. The header stub only runs when `IAM_MODE=stub`; the default `real` mode fails closed with `503 iam_not_configured`, so a deployment cannot accidentally trust client-supplied headers. The permission checked here is `commission.rule.approve`. |
 | Audit log | `app/audit.py` | S2-AUDIT ingest API: the row shape (`category=config_change`, `entity_type=commission_rule_version`, actor, before/after) is already the payload to forward. |
 | Notifications | `app/notify.py` | platform in-app notification service; the `notification` table is a local outbox. |
 | Sales-rep scope | `app/integrations/iam.py` (`resolve_scope_members`) | the org directory: who the rule applies to. |
@@ -221,7 +254,10 @@ same guarantee (see *Known gaps*).
 
 ## Known gaps
 
-- No authentication middleware: identity headers are a stub (see above).
+- No authentication middleware is bundled: identity comes from S2-IAM. The
+  header stub exists only for local development and tests, is opt-in via
+  `IAM_MODE=stub`, and the default `IAM_MODE=real` rejects every authenticated
+  request with `503 iam_not_configured` until a real provider is wired.
 - The activation job is a CLI command, not an in-process scheduler; it is
   idempotent and safe to re-run, and the deployment must add the cron entry.
 - `notification` and `audit_log` are local tables; the platform services are

@@ -25,6 +25,7 @@ from app.models import (
     STATUS_SUPERSEDED,
     CommissionRuleVersion,
 )
+from app.services.versions import can_transition
 from app.snapshot import snapshot_version
 
 SYSTEM_ACTOR_ID = uuid.UUID("00000000-0000-4000-8000-00000000ffff")
@@ -116,7 +117,12 @@ def activate_due_versions(session: Session, now: datetime | None = None) -> Acti
             )
             continue
 
+        if not can_transition(candidate.status, STATUS_ACTIVE):
+            raise RuntimeError(f"activation is not allowed from status {candidate.status}")
+
         for previous in active_versions:
+            if not can_transition(previous.status, STATUS_SUPERSEDED):
+                raise RuntimeError(f"supersede is not allowed from status {previous.status}")
             before = snapshot_version(previous)
             previous.status = STATUS_SUPERSEDED
             previous.effective_to = candidate.effective_from

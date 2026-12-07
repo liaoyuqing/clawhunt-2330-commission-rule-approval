@@ -36,3 +36,10 @@ class Conflict(DomainError):
 class ValidationFailed(DomainError):
     status_code = 422
     code = "validation_failed"
+
+
+class ServiceUnavailable(DomainError):
+    """Fail-closed response when a required platform service is not configured."""
+
+    status_code = 503
+    code = "iam_not_configured"

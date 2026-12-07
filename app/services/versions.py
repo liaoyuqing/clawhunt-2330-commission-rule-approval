@@ -26,6 +26,7 @@ from app.models import (
     STATUS_DRAFT,
     STATUS_PENDING_APPROVAL,
     STATUS_REJECTED,
+    STATUS_SUPERSEDED,
     STATUS_WITHDRAWN,
     CommissionRuleLine,
     CommissionRuleVersion,
@@ -39,6 +40,23 @@ AUDIT_APPROVE = "commission.rule_version.approve"
 AUDIT_REJECT = "commission.rule_version.reject"
 AUDIT_WITHDRAW = "commission.rule_version.withdraw"
 AUDIT_ACTIONS = (AUDIT_SUBMIT, AUDIT_APPROVE, AUDIT_REJECT, AUDIT_WITHDRAW)
+
+# Single source of truth for the workflow graph. Every service function checks
+# its move through can_transition(), so the table and the code cannot drift.
+ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
+    STATUS_DRAFT: frozenset({STATUS_PENDING_APPROVAL}),
+    STATUS_PENDING_APPROVAL: frozenset({STATUS_APPROVED, STATUS_REJECTED, STATUS_WITHDRAWN}),
+    STATUS_APPROVED: frozenset({STATUS_ACTIVE}),
+    STATUS_ACTIVE: frozenset({STATUS_SUPERSEDED}),
+    STATUS_REJECTED: frozenset(),
+    STATUS_WITHDRAWN: frozenset(),
+    STATUS_SUPERSEDED: frozenset(),
+}
+
+
+def can_transition(current: str, target: str) -> bool:
+    """True when the workflow allows moving a version from current to target."""
+    return target in ALLOWED_TRANSITIONS.get(current, frozenset())
 
 
 def _lock_org(session: Session, org_id: uuid.UUID) -> None:
@@ -211,7 +229,7 @@ def submit_version(
 ) -> tuple[CommissionRuleVersion, uuid.UUID]:
     now = as_utc(now)
     version = _load_for_update(session, version_id, actor)
-    if version.status != STATUS_DRAFT:
+    if not can_transition(version.status, STATUS_PENDING_APPROVAL):
         raise Conflict(f"only draft versions can be submitted (current status: {version.status})")
     _validate_for_submit(version, now)
     before = snapshot_version(version)
@@ -247,7 +265,7 @@ def approve_version(
     iam.require_permission(actor, iam.APPROVE_PERMISSION)
     if version.submitted_by is not None and version.submitted_by == actor.actor_id:
         raise Forbidden("the submitter cannot approve the rule version they submitted")
-    if version.status != STATUS_PENDING_APPROVAL:
+    if not can_transition(version.status, STATUS_APPROVED):
         raise Conflict(f"only pending_approval versions can be approved (current status: {version.status})")
 
     current_active = _current_active(session, version.org_id, version.site_id)
@@ -315,7 +333,7 @@ def reject_version(
     now = as_utc(now)
     version = _load_for_update(session, version_id, actor)
     iam.require_permission(actor, iam.APPROVE_PERMISSION)
-    if version.status != STATUS_PENDING_APPROVAL:
+    if not can_transition(version.status, STATUS_REJECTED):
         raise Conflict(f"only pending_approval versions can be rejected (current status: {version.status})")
     clean_reason = (reason or "").strip()
     if not clean_reason:
@@ -366,7 +384,7 @@ def withdraw_version(
     version = _load_for_update(session, version_id, actor)
     if version.submitted_by != actor.actor_id:
         raise Forbidden("only the submitter can withdraw a pending version")
-    if version.status != STATUS_PENDING_APPROVAL:
+    if not can_transition(version.status, STATUS_WITHDRAWN):
         raise Conflict(f"only pending_approval versions can be withdrawn (current status: {version.status})")
 
     before = snapshot_version(version)
