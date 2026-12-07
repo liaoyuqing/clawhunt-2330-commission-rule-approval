@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/commission-rule-line.json",
+  "title": "CommissionRuleLine",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["metric", "basis", "rate_bps", "payee_role"],
+  "properties": {
+    "metric": {
+      "type": "string",
+      "enum": ["referral_fee", "space_lease", "event_service"]
+    },
+    "basis": {
+      "type": "string",
+      "enum": ["contract_amount", "received_amount", "net_amount"]
+    },
+    "rate_bps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "payee_role": {
+      "type": "string",
+      "enum": ["sales_rep", "sales_manager", "partner"]
+    },
+    "tier_start_cents": {"type": "integer", "minimum": 0},
+    "tier_end_cents": {"type": "integer", "minimum": 1},
+    "amount_cents": {"type": "integer", "minimum": 0},
+    "note": {"type": "string", "maxLength": 200}
+  }
+}
