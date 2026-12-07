@@ -82,10 +82,27 @@ transition, `422` for rule-data validation.
 | `POST /` | create a draft (201) | `effective_from` is a date, at least 2 rule lines preferred, `rule_key` unique |
 | `GET /{id}` | read a version with its lines | org-scoped |
 | `POST /{id}/submit` | draft -> pending_approval | at least one line, every line passes the JSON Schema, `change_note` required, `effective_from >= submission date + 1 day` (no backdating) |
-| `POST /{id}/approve` | pending_approval -> approved | needs `commission.rule.approve`; the actor must not be the submitter; `effective_from` must be later than the currently active version; freezes `content_hash`; returns the diff against the active version |
+| `POST /{id}/approve` | pending_approval -> approved | needs `commission.rule.approve`; the actor must not be the submitter; freezes `content_hash`; returns the diff against the active version. An `effective_from` earlier than the active version does **not** block approval; it returns a non-blocking `warnings` entry (see below) |
 | `POST /{id}/reject` | pending_approval -> rejected | reason required; the version can be copied into a fresh draft |
 | `POST /{id}/withdraw` | pending_approval -> withdrawn | submitter only |
 | `POST /{id}/copy-as-draft` | rejected -> new draft (201) | copies lines, increments `version_no` |
+
+An approval whose `effective_from` is not later than the currently active
+version still succeeds; the response carries a non-blocking advisory instead of
+rejecting the request (the ticket does not forbid that ordering, and the overlap
+is a business decision):
+
+```json
+{
+  "version": {"status": "approved", "effective_from": "2026-12-11"},
+  "diff_summary": {"summary": {"added": 0, "changed": 1, "removed": 0, "unchanged": 0}},
+  "warnings": [
+    {"code": "overlaps_active",
+     "message": "approved effective_from 2026-12-11 is not later than the currently active version v1 (2026-12-20); activation will need business confirmation"}
+  ],
+  "audit_log_id": "..."
+}
+```
 
 With `IAM_MODE=stub` the `X-Actor-Id`, `X-Org-Id`, `X-Site-Id` and
 `X-Permissions` request headers stand in for the IAM service (see *Integration
@@ -154,12 +171,16 @@ python -m alembic upgrade head        # optional, the fixtures do it too
 python -m pytest -q
 ```
 
+Point `TEST_DATABASE_URL` at an empty database: the fixtures run
+`alembic upgrade head` themselves and truncate the four tables between tests, so
+the database can be dropped after the run.
+
 The database tests run with the header stub (the fixture sets `IAM_MODE=stub`).
 Observed on PostgreSQL 16.16:
 
 ```
-.................................................                        [100%]
-49 passed in 78.07s (0:01:18)
+...................................................                      [100%]
+51 passed in 127.59s (0:02:07)
 ```
 
 ### Offline self-check (no database, no network)
@@ -244,8 +265,11 @@ same guarantee (see *Known gaps*).
   cannot drift afterwards.
 - The approval response carries a diff against the currently active version
   (added / removed / changed / unchanged, plus a one-line summary).
-- `effective_from` must be later than the active version's `effective_from`;
-  otherwise two versions would claim the same window.
+- Approval is deliberately not blocked when `effective_from` precedes the
+  active version's date: the ticket does not require that ordering, so the API
+  approves and returns the `overlaps_active` warning for a human to confirm.
+  The activation job still skips a due version when an active one already starts
+  on or after it, so two versions cannot silently claim the same window.
 - Version numbers are allocated under a PostgreSQL advisory lock on `org_id`,
   so concurrent drafts cannot collide.
 - Rule payloads are validated with JSON Schema (`app/data/rule_line.schema.json`),
