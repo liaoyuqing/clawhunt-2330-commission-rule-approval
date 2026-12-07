@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-DEFAULT_DATABASE_URL = "postgresql+psycopg://appuser:change-me@db.internal.example:5432/commission"
+# Placeholder only: set DATABASE_URL to the real DSN, including the account user.
+DEFAULT_DATABASE_URL = "postgresql+psycopg://db.internal.example:5432/commission"
 
 
 @dataclass(frozen=True)

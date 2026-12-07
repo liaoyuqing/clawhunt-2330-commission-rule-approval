@@ -48,7 +48,7 @@ pip install -r requirements.txt
 
 # any PostgreSQL 16 database you control
 createdb commission_rules
-export DATABASE_URL="postgresql+psycopg://appuser:secret@db.internal.example:5432/commission_rules"
+export DATABASE_URL="postgresql+psycopg://<your-account>@db.internal.example:5432/commission_rules"
 
 python -m alembic upgrade head
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -135,7 +135,7 @@ tables between tests. It never touches the application database:
 
 ```bash
 createdb commission_rules_test
-export TEST_DATABASE_URL="postgresql+psycopg://appuser:secret@db.internal.example:5432/commission_rules_test"
+export TEST_DATABASE_URL="postgresql+psycopg://<your-account>@db.internal.example:5432/commission_rules_test"
 python -m alembic upgrade head        # optional, the fixtures do it too
 python -m pytest -q
 ```
@@ -163,7 +163,7 @@ identity headers.
 ## Demo
 
 ```bash
-export DATABASE_URL="postgresql+psycopg://appuser:secret@db.internal.example:5432/commission_rules"
+export DATABASE_URL="postgresql+psycopg://<your-account>@db.internal.example:5432/commission_rules"
 python -m scripts.demo
 ```
 
