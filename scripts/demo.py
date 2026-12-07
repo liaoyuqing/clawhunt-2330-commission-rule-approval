@@ -13,6 +13,7 @@ tables, then walks two rule versions through the whole workflow:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import uuid
 from datetime import datetime, time, timedelta, timezone
@@ -21,6 +22,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+# The demo uses the local header identity stub; the API is fail-closed otherwise.
+os.environ.setdefault("IAM_MODE", "stub")
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
