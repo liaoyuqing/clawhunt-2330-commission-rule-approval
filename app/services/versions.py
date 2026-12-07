@@ -259,7 +259,7 @@ def approve_version(
     actor: iam.Actor,
     version_id: uuid.UUID,
     now: datetime,
-) -> tuple[CommissionRuleVersion, dict, uuid.UUID]:
+) -> tuple[CommissionRuleVersion, dict, list[dict[str, str]], uuid.UUID]:
     now = as_utc(now)
     version = _load_for_update(session, version_id, actor)
     iam.require_permission(actor, iam.APPROVE_PERMISSION)
@@ -269,12 +269,19 @@ def approve_version(
         raise Conflict(f"only pending_approval versions can be approved (current status: {version.status})")
 
     current_active = _current_active(session, version.org_id, version.site_id)
+    warnings: list[dict[str, str]] = []
     if current_active is not None and version.effective_from <= current_active.effective_from:
-        raise ValidationFailed(
-            "effective_from must be later than the effective date of the currently active version",
-            details=[
-                f"active version {current_active.version_no} starts on {current_active.effective_from.isoformat()}"
-            ],
+        # The ticket does not forbid this ordering, so approval must not block it.
+        # Surface it instead: the overlap is a business decision, not a schema error.
+        warnings.append(
+            {
+                "code": "overlaps_active",
+                "message": (
+                    f"approved effective_from {version.effective_from.isoformat()} is not later than "
+                    f"the currently active version v{current_active.version_no} "
+                    f"({current_active.effective_from.isoformat()}); activation will need business confirmation"
+                ),
+            }
         )
 
     diff_summary = build_diff_summary(current_active, version)
@@ -320,7 +327,7 @@ def approve_version(
     )
     session.commit()
     session.refresh(version)
-    return version, diff_summary, audit_id
+    return version, diff_summary, warnings, audit_id
 
 
 def reject_version(

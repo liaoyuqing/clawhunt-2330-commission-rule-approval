@@ -56,10 +56,13 @@ def approve_version(
     actor: Actor = Depends(current_actor),
     now: datetime = Depends(get_now),
 ) -> ApproveOut:
-    version, diff_summary, audit_id = service.approve_version(session, actor, version_id, now)
+    version, diff_summary, warnings, audit_id = service.approve_version(
+        session, actor, version_id, now
+    )
     return ApproveOut(
         version=VersionOut.model_validate(version),
         diff_summary=diff_summary,
+        warnings=warnings,
         audit_log_id=audit_id,
     )
 

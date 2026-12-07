@@ -73,4 +73,7 @@ class VersionOut(BaseModel):
 class ApproveOut(BaseModel):
     version: VersionOut
     diff_summary: dict[str, Any]
+    # Non-blocking advisories (for example effective_from earlier than the
+    # currently active version); approval itself still succeeds.
+    warnings: list[dict[str, Any]] = Field(default_factory=list)
     audit_log_id: UUID
